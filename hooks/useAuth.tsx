@@ -516,16 +516,26 @@ export const useAuth = () => {
             if (isMounted) setIsLoading(false);
         });
 
-        const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
-            if (isMounted) {
-                if ((event === 'SIGNED_IN' || event === 'USER_UPDATED' || event === 'TOKEN_REFRESHED') && session?.user) {
-                    await resolveAuthUser(session.user, event === 'SIGNED_IN');
-                } else if (event === 'SIGNED_OUT') {
-                    setUser(null);
-                    setUsername(null);
-                    setCurrentUserProfile(null);
-                    setIsAdmin(false);
-                }
+        // Never await Supabase queries inside onAuthStateChange: auth callbacks run
+        // under the auth client's lock and can deadlock profile requests on iOS.
+        const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+            if (!isMounted) return;
+            if ((event === 'SIGNED_IN' || event === 'USER_UPDATED' || event === 'TOKEN_REFRESHED') && session?.user) {
+                const authUser = session.user;
+                setTimeout(() => {
+                    if (!isMounted) return;
+                    void resolveAuthUser(authUser, event === 'SIGNED_IN').catch(err => {
+                        console.error('Unable to resolve auth user:', err);
+                    }).finally(() => {
+                        if (isMounted) setIsLoading(false);
+                    });
+                }, 0);
+            } else if (event === 'SIGNED_OUT') {
+                setUser(null);
+                setUsername(null);
+                setCurrentUserProfile(null);
+                setIsAdmin(false);
+                setIsLoading(false);
             }
         });
 
