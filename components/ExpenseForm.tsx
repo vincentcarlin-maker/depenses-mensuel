@@ -89,7 +89,7 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({
 
   const [supplementStore, setSupplementStore] = useState<(typeof SUPPLEMENT_STORES)[number]>(SUPPLEMENT_STORES[0]);
   const [customSupplementStore, setCustomSupplementStore] = useState('');
-  const [supplementType, setSupplementType] = useState<(typeof SUPPLEMENT_TYPES)[number]>(SUPPLEMENT_TYPES[0]);
+  const [selectedSupplementTypes, setSelectedSupplementTypes] = useState<Array<(typeof SUPPLEMENT_TYPES)[number]>>([]);
   const [customSupplementType, setCustomSupplementType] = useState('');
 
   const [showSubtractions, setShowSubtractions] = useState(false);
@@ -152,8 +152,28 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({
       setCategory(initialData.category);
       setUser(initialData.user);
       setTransactionType(initialData.amount < 0 ? 'refund' : 'expense');
+      if (initialData.category === 'Complément alimentaire' && isMainFoyer) {
+        // Preserve the selected supplements when duplicating an existing expense.
+        const match = initialData.description.match(/^(.*?) \(([^()]*)\)$/);
+        if (match) {
+          const names = match[1].split(' + ').map(name => name.trim()).filter(Boolean);
+          const presetNames = SUPPLEMENT_TYPES.filter(type => type !== 'Autres' && names.includes(type));
+          const customNames = names.filter(name => !(SUPPLEMENT_TYPES as readonly string[]).includes(name));
+          setSelectedSupplementTypes([
+            ...presetNames,
+            ...(customNames.length ? ['Autres' as const] : [])
+          ]);
+          setCustomSupplementType(customNames.join(' + '));
+          const existingStore = SUPPLEMENT_STORES.find(storeOption => storeOption === match[2]);
+          setSupplementStore(existingStore || 'Autres');
+          setCustomSupplementStore(existingStore ? '' : match[2]);
+        } else {
+          setSelectedSupplementTypes(['Autres']);
+          setCustomSupplementType(initialData.description);
+        }
+      }
     }
-  }, [initialData]);
+  }, [initialData, isMainFoyer]);
 
   // Horloge pour garder la date à jour si non modifiée manuellement
   useEffect(() => {
@@ -352,7 +372,7 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({
         setGiftOccasion('Noël');
         setSupplementStore(SUPPLEMENT_STORES[0]);
         setCustomSupplementStore('');
-        setSupplementType(SUPPLEMENT_TYPES[0]);
+        setSelectedSupplementTypes([]);
         setCustomSupplementType('');
         setDate(toDatetimeLocal(new Date()));
         setIsDateManuallySet(false);
@@ -465,16 +485,22 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({
     } else if (category === 'Complément alimentaire') {
         if (isMainFoyer) {
             const finalStore = supplementStore === 'Autres' ? customSupplementStore.trim() : supplementStore;
-            const finalType = supplementType === 'Autres' ? customSupplementType.trim() : supplementType;
             if (!finalStore) {
                 setError('Veuillez spécifier la boutique.');
                 return;
             }
-            if (!finalType) {
-                setError('Veuillez spécifier le complément.');
+            if (selectedSupplementTypes.length === 0) {
+                setError('Veuillez sélectionner au moins un complément.');
                 return;
             }
-            finalDescription = `${finalType} (${finalStore})`;
+            if (selectedSupplementTypes.includes('Autres') && !customSupplementType.trim()) {
+                setError('Veuillez préciser le nom du complément « Autres ».');
+                return;
+            }
+            const finalTypes = selectedSupplementTypes.map(type =>
+                type === 'Autres' ? customSupplementType.trim() : type
+            );
+            finalDescription = `${finalTypes.join(' + ')} (${finalStore})`;
         } else {
             const trimmedDescription = description.trim();
             if (!trimmedDescription) {
@@ -932,15 +958,26 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({
                 )}
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-900 dark:text-slate-100 mb-1.5">Complément</label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-bold text-slate-900 dark:text-slate-100">Compléments alimentaires</label>
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    {selectedSupplementTypes.length} sélectionné{selectedSupplementTypes.length > 1 ? 's' : ''}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">Choisissez un ou plusieurs compléments pour cette dépense.</p>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {SUPPLEMENT_TYPES.map((typeOption) => {
-                    const isSelected = supplementType === typeOption;
+                    const isSelected = selectedSupplementTypes.includes(typeOption);
                     return (
                       <button
                         key={typeOption}
                         type="button"
-                        onClick={() => setSupplementType(typeOption)}
+                        onClick={() => setSelectedSupplementTypes(current =>
+                          current.includes(typeOption)
+                            ? current.filter(type => type !== typeOption)
+                            : [...current, typeOption]
+                        )}
+                        aria-pressed={isSelected}
                         className={`px-3 py-2 rounded-xl border text-left transition-all font-semibold text-xs cursor-pointer truncate ${
                           isSelected
                             ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
@@ -952,7 +989,7 @@ const ExpenseForm: React.FC<ExpenseFormProps> = ({
                     );
                   })}
                 </div>
-                {supplementType === 'Autres' && (
+                {selectedSupplementTypes.includes('Autres') && (
                   <input
                     type="text"
                     value={customSupplementType}
