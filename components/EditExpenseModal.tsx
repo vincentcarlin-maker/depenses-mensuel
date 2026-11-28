@@ -69,7 +69,7 @@ const EditExpenseModal: React.FC<EditExpenseModalProps> = ({ expense, expenses: 
     const [giftOccasion, setGiftOccasion] = useState('Noël');
     const [supplementStore, setSupplementStore] = useState<typeof SUPPLEMENT_STORES[number]>(SUPPLEMENT_STORES[0]);
     const [customSupplementStore, setCustomSupplementStore] = useState('');
-    const [supplementType, setSupplementType] = useState<typeof SUPPLEMENT_TYPES[number]>(SUPPLEMENT_TYPES[0]);
+    const [selectedSupplementTypes, setSelectedSupplementTypes] = useState<Array<typeof SUPPLEMENT_TYPES[number]>>([]);
     const [customSupplementType, setCustomSupplementType] = useState('');
 
     const [error, setError] = useState('');
@@ -148,31 +148,42 @@ const EditExpenseModal: React.FC<EditExpenseModalProps> = ({ expense, expenses: 
                 setDescription(expense.description);
             }
         } else if (expense.category === 'Complément alimentaire') {
-            const supplementRegex = /^(.+)\s\(([^)]+)\)$/;
+            const supplementRegex = /^(.*?)\s\(([^()]*)\)$/;
             const match = expense.description.match(supplementRegex);
             if (match && isMainFoyer) {
-                const suppType = match[1];
+                const supplementNames = match[1].split(' + ').map(name => name.trim()).filter(Boolean);
+                const predefinedNames = SUPPLEMENT_TYPES.filter(type => type !== 'Autres');
+                const savedTypes: Array<typeof SUPPLEMENT_TYPES[number]> = [];
+                const customNames: string[] = [];
+                supplementNames.forEach(name => {
+                    if (predefinedNames.some(type => type === name)) {
+                        if (!savedTypes.includes(name as typeof SUPPLEMENT_TYPES[number])) {
+                            savedTypes.push(name as typeof SUPPLEMENT_TYPES[number]);
+                        }
+                    } else {
+                        customNames.push(name);
+                    }
+                });
+                if (customNames.length > 0) savedTypes.push('Autres');
+                setSelectedSupplementTypes(savedTypes);
+                setCustomSupplementType(customNames.join(' + '));
                 const suppStore = match[2];
-                if (SUPPLEMENT_TYPES.includes(suppType as any)) {
-                    setSupplementType(suppType as any);
-                    setCustomSupplementType('');
-                } else {
-                    setSupplementType('Autres');
-                    setCustomSupplementType(suppType);
-                }
-                if (SUPPLEMENT_STORES.includes(suppStore as any)) {
-                    setSupplementStore(suppStore as any);
+                if (SUPPLEMENT_STORES.includes(suppStore as typeof SUPPLEMENT_STORES[number])) {
+                    setSupplementStore(suppStore as typeof SUPPLEMENT_STORES[number]);
                     setCustomSupplementStore('');
                 } else {
                     setSupplementStore('Autres');
                     setCustomSupplementStore(suppStore);
                 }
                 setDescription('');
-            } else {
-                setSupplementType('Autres');
+            } else if (isMainFoyer) {
+                // Older saved expenses without a "(Boutique)" suffix remain editable.
+                setSelectedSupplementTypes(['Autres']);
                 setCustomSupplementType(expense.description);
                 setSupplementStore(SUPPLEMENT_STORES[0]);
                 setCustomSupplementStore('');
+                setDescription('');
+            } else {
                 setDescription(expense.description);
             }
         } else {
@@ -285,16 +296,22 @@ const EditExpenseModal: React.FC<EditExpenseModalProps> = ({ expense, expenses: 
         } else if (category === 'Complément alimentaire') {
             if (isMainFoyer) {
                 const finalStore = supplementStore === 'Autres' ? customSupplementStore.trim() : supplementStore;
-                const finalType = supplementType === 'Autres' ? customSupplementType.trim() : supplementType;
                 if (!finalStore) {
                     setError('Veuillez spécifier la boutique.');
                     return;
                 }
-                if (!finalType) {
-                    setError('Veuillez spécifier le complément.');
+                if (selectedSupplementTypes.length === 0) {
+                    setError('Veuillez sélectionner au moins un complément.');
                     return;
                 }
-                finalDescription = `${finalType} (${finalStore})`;
+                if (selectedSupplementTypes.includes('Autres') && !customSupplementType.trim()) {
+                    setError('Veuillez préciser le nom du complément « Autres ».');
+                    return;
+                }
+                const finalTypes = selectedSupplementTypes.map(type =>
+                    type === 'Autres' ? customSupplementType.trim() : type
+                );
+                finalDescription = `${finalTypes.join(' + ')} (${finalStore})`;
             } else {
                 const trimmedDescription = description.trim();
                 if (!trimmedDescription) {
@@ -659,15 +676,26 @@ const EditExpenseModal: React.FC<EditExpenseModalProps> = ({ expense, expenses: 
                                              )}
                                          </div>
                                          <div>
-                                             <label className="block text-sm font-bold text-slate-900 dark:text-slate-100 mb-2.5">Complément</label>
+                                             <div className="flex items-center justify-between gap-2 mb-2.5">
+                                                 <label className="block text-sm font-bold text-slate-900 dark:text-slate-100">Compléments alimentaires</label>
+                                                 <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                                                     {selectedSupplementTypes.length} sélectionné{selectedSupplementTypes.length > 1 ? 's' : ''}
+                                                 </span>
+                                             </div>
+                                             <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">Ajoutez ou retirez plusieurs compléments pour cette dépense.</p>
                                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                                                  {SUPPLEMENT_TYPES.map((typeOption) => {
-                                                     const isSelected = supplementType === typeOption;
+                                                     const isSelected = selectedSupplementTypes.includes(typeOption);
                                                      return (
                                                          <button
                                                              key={typeOption}
                                                              type="button"
-                                                             onClick={() => setSupplementType(typeOption)}
+                                                             onClick={() => setSelectedSupplementTypes(current =>
+                                                                 current.includes(typeOption)
+                                                                     ? current.filter(type => type !== typeOption)
+                                                                     : [...current, typeOption]
+                                                             )}
+                                                             aria-pressed={isSelected}
                                                              className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-all font-semibold text-xs sm:text-sm cursor-pointer min-w-0 ${
                                                                  isSelected
                                                                      ? 'border-emerald-500 bg-emerald-50/30 dark:bg-emerald-950/20 text-emerald-900 dark:text-emerald-300 ring-1 ring-emerald-500/20'
@@ -690,7 +718,7 @@ const EditExpenseModal: React.FC<EditExpenseModalProps> = ({ expense, expenses: 
                                                      );
                                                  })}
                                              </div>
-                                             {supplementType === 'Autres' && (
+                                             {selectedSupplementTypes.includes('Autres') && (
                                                  <input
                                                      type="text"
                                                      value={customSupplementType}
